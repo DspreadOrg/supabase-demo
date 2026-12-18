@@ -68,5 +68,6 @@ jobs:
           TAG: ${{ github.ref_name }}
         run: |
           (cd release && sha256sum --check supabase-demo.apk.sha256)
-          gh release create "$TAG" --verify-tag --prerelease --notes-from-tag \
+          gh release create "$TAG" --verify-tag --prerelease --title "$TAG" \
+            --notes 'Signed Android demo for testing only. Internal log upload, automatic app updates and bundled device firmware are disabled. Use a consistent signing key to support in-place upgrades.' \
             release/supabase-demo.apk release/supabase-demo.apk.sha256
