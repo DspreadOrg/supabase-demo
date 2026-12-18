@@ -29,7 +29,8 @@ jobs:
           java-version: '11'
       - uses: gradle/actions/setup-gradle@v4
       - name: Install Android SDK packages
-        run: sdkmanager 'platforms;android-34' 'build-tools;34.0.0'
+        run: |
+          JAVA_HOME="$JAVA_HOME_17_X64" sdkmanager 'platforms;android-34' 'build-tools;34.0.0'
       - name: Run unit tests and assemble release
         run: ./gradlew --no-daemon :pos_android_app:testReleaseUnitTest :pos_android_app:assembleRelease
       - name: Sign and verify installable demo APK
@@ -65,5 +66,5 @@ jobs:
           TAG: ${{ github.ref_name }}
         run: |
           (cd release && sha256sum --check supabase-demo.apk.sha256)
-          gh release create "$TAG" --verify-tag --prerelease --generate-notes \
+          gh release create "$TAG" --verify-tag --prerelease --notes-from-tag \
             release/supabase-demo.apk release/supabase-demo.apk.sha256
