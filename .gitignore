@@ -1,0 +1,54 @@
+# Gradle / Android outputs and machine-specific configuration
+.gradle/
+**/build/
+.externalNativeBuild/
+.cxx/
+**/local.properties
+**/captures/
+/release/
+*.apk
+*.aab
+
+# IDE and assistant state
+.idea/
+.vscode/
+.trae/
+.workbuddy/
+*.iml
+.DS_Store
+
+# Credentials and signing material
+*.keystore
+*.jks
+*.p12
+*.pem
+.env
+.env.*
+/sentry.properties
+/pos_android_app/src/main/java/com/dspread/pos/utils/StorageConfig.java
+
+# Local screenshots, extracted libraries and unrelated modules/patches
+/_screen1.png
+/_ui1.xml
+/META-INF/
+/androidx/
+/me/
+/img/
+/ozon_patch/
+/pos_android_studio_app/
+/pos_android_app/libs/_mvvmhabit_extract/
+/pos_android_app/libs/dspread_pos_sdk_8.5.5-min.aar
+/pos_android_app/src/main/jniLibs/x86/
+/pos_android_app/src/main/jniLibs/x86_64/
+
+# Internal device firmware and device-specific EMV profiles
+/pos_android_app/src/main/assets/**/*.asc
+/pos_android_app/src/main/assets/**/*.bin
+/pos_android_app/src/main/assets/D60_ibox_emv_*.xml
+/pos_android_app/src/main/assets/NIGERIA_emv.xml
+
+# Unused, environment-specific network clients
+/pos_android_app/src/main/java/com/dspread/pos/utils/OnlineRequestFromAWS.java
+/pos_android_app/src/main/java/com/dspread/pos/common/http/RetrofitClient.java
+/pos_android_app/src/main/java/com/dspread/pos/utils/LogFileConfig.java
+/pos_android_app/src/main/java/com/dspread/pos/utils/BuglyCustomLogException.java

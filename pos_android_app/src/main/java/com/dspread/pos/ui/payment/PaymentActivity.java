@@ -1,0 +1,605 @@
+package com.dspread.pos.ui.payment;
+
+import android.app.Dialog;
+import android.content.Intent;
+import android.os.Bundle;
+import android.os.Handler;
+import android.text.Html;
+import android.view.View;
+import android.view.WindowManager;
+import android.widget.ArrayAdapter;
+import android.widget.ListView;
+
+import androidx.constraintlayout.widget.ConstraintLayout;
+import androidx.databinding.DataBindingUtil;
+
+import com.dspread.pos.posAPI.ConnectionServiceCallback;
+import com.dspread.pos.posAPI.POSManager;
+import com.dspread.pos.posAPI.PaymentServiceCallback;
+import com.dspread.pos.printerAPI.PrinterHelper;
+import com.dspread.pos.ui.payment.pinkeyboard.KeyboardUtil;
+import com.dspread.pos.ui.payment.pinkeyboard.MyKeyboardView;
+import com.dspread.pos.ui.payment.pinkeyboard.PinPadDialog;
+import com.dspread.pos.ui.payment.pinkeyboard.PinPadView;
+import com.dspread.pos.utils.AdvancedBinDetector;
+import com.dspread.pos.utils.DeviceUtils;
+import com.dspread.pos.utils.HandleTxnsResultUtils;
+import com.dspread.pos.utils.QPOSUtil;
+import com.dspread.pos.utils.TLV;
+import com.dspread.pos.utils.TLVParser;
+import com.dspread.pos.utils.TRACE;
+import com.dspread.pos_android_app.BR;
+import com.dspread.pos_android_app.R;
+import com.dspread.pos_android_app.databinding.ActivityPaymentDefaultBinding;
+import com.dspread.pos_android_app.databinding.ActivityPaymentFrontNfcBinding;
+import com.dspread.pos_android_app.databinding.ActivityPaymentSmallScreenBinding;
+import com.dspread.xpos.QPOSService;
+
+import java.text.SimpleDateFormat;
+import java.util.ArrayList;
+import java.util.Calendar;
+import java.util.Hashtable;
+import java.util.List;
+import java.util.concurrent.atomic.AtomicBoolean;
+
+import me.goldze.mvvmhabit.base.BaseActivity;
+import me.goldze.mvvmhabit.utils.ToastUtils;
+
+public class PaymentActivity extends BaseActivity<ActivityPaymentDefaultBinding, PaymentViewModel> implements PaymentServiceCallback {
+
+    private String amount;
+    private String deviceAddress;
+    private KeyboardUtil keyboardUtil;
+    public PinPadDialog pinPadDialog;
+    private boolean isPinBack = false;//
+    private PaymentServiceCallback paymentServiceCallback;
+    private String terminalTime;
+    private String maskedPAN;
+    private ConnectionServiceCallback connectionCallback;
+    private Handler handler;
+    private Runnable runnable;
+    private int currentIndex = 0;
+    private AtomicBoolean isStarting = new AtomicBoolean(false);
+    private final int[] imageResources = {R.mipmap.ic_insert_new_d70, R.mipmap.ic_tap_new_d70, R.mipmap.ic_swipe_new_d70};
+    private final String[] textResources = {"<span style='color:red'>Insert</span><span style='color:black'>, tap or swipe</span>", "<span style='color:black'>Insert, </span><span style='color:red'>tap</span> <span style='color:black'>or swipe</span>", "<span style='color:black'>Insert, tap or </span><span style='color:red'>swipe</span>"};
+    private ActivityPaymentDefaultBinding defaultBinding;
+    private ActivityPaymentSmallScreenBinding smallScreenBinding;
+    private ActivityPaymentFrontNfcBinding frontNfcBinding;
+
+    @Override
+    public int initContentView(Bundle savedInstanceState) {
+        getWindow().addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON);
+        if (DeviceUtils.getScreenSize(this) <= 3.0) {
+            return R.layout.activity_payment_small_screen;
+        } else if (DeviceUtils.isFrontNFCDevices()) {
+            return R.layout.activity_payment_front_nfc;
+        } else {
+            return R.layout.activity_payment_default;
+        }
+    }
+
+    @Override
+    public int initVariableId() {
+        return BR.viewModel;
+    }
+
+    /**
+     * Initialize payment activity data
+     * Sets up initial UI state and starts transaction
+     */
+    @Override
+    public void initData() {
+        if (DeviceUtils.getScreenSize(this) <= 3.0) {
+            smallScreenBinding = DataBindingUtil.setContentView(this, R.layout.activity_payment_small_screen);
+            smallScreenBinding.setViewModel(viewModel);
+            initSmallScreenUI();
+        } else if (DeviceUtils.isFrontNFCDevices()) {
+            frontNfcBinding = DataBindingUtil.setContentView(this, R.layout.activity_payment_front_nfc);
+            frontNfcBinding.setViewModel(viewModel);
+            initFrontNFCUI();
+        } else {
+            defaultBinding = DataBindingUtil.setContentView(this, R.layout.activity_payment_default);
+            defaultBinding.setViewModel(viewModel);
+            initCommonUI();
+        }
+        viewModel.titleText.set("Paymenting");
+
+        paymentServiceCallback = new PaymentCallback();
+        amount = getIntent().getStringExtra("amount");
+        deviceAddress = getIntent().getStringExtra("deviceAddress");
+        viewModel.displayAmount(DeviceUtils.convertAmountToCents(amount));//ui
+
+        initConnectionCallback();
+        TRACE.i("start Transaction -===");
+        startTransaction();
+    }
+
+    @Override
+    public void initViewObservable() {
+        super.initViewObservable();
+        viewModel.isOnlineSuccess.observe(this, aBoolean -> {
+            if (aBoolean) {
+                viewModel.setTransactionSuccess();
+                paymentStatus(amount, maskedPAN, terminalTime, "");
+            } else {
+                viewModel.setTransactionFailed("Transaction failed because of the network!");
+                paymentStatus("", "", "", "Transaction failed because of the network!");
+            }
+        });
+    }
+
+    private void initCommonUI() {
+        if (defaultBinding != null) {
+            defaultBinding.pinpadEditText.setText("");
+            setupCommonAnimation();
+        }
+    }
+
+    private void initSmallScreenUI() {
+        if (smallScreenBinding != null) {
+            setupImageSwitcher();
+        }
+    }
+
+    private void initFrontNFCUI() {
+        if (frontNfcBinding != null) {
+            setupFrontNFCAnimation();
+        }
+    }
+
+    private void setupFrontNFCAnimation() {
+        if (frontNfcBinding != null) {
+            ConstraintLayout.LayoutParams params = (ConstraintLayout.LayoutParams) frontNfcBinding.animationView.getLayoutParams();
+            String deviceModel = DeviceUtils.getPhoneModel();
+            if ("D35".equals(deviceModel)) {
+                params.topMargin = DeviceUtils.dpToPx(this, 25);//50.25mm
+                if (frontNfcBinding.ivCardGuide != null) {
+                    frontNfcBinding.ivCardGuide.setImageResource(R.drawable.ic_payguide_d35);
+                }
+            } else if ("D50".equals(deviceModel)) {
+                if (DeviceUtils.isAppInstalled(getApplicationContext(), DeviceUtils.UART_AIDL_SERVICE_APP_PACKAGE_NAME)) {
+                    params.topMargin = DeviceUtils.dpToPx(this, 125);//57.53mm
+                    params.rightMargin = DeviceUtils.dpToPx(this, 10);//36.55mm
+                } else {
+                    params.topMargin = DeviceUtils.dpToPx(this, 0);//40.7mm
+                }
+                if (frontNfcBinding.ivCardGuide != null) {
+                    frontNfcBinding.ivCardGuide.setImageResource(R.mipmap.ic_payguide_d50);
+                }
+            }
+        }
+    }
+
+    private void setupImageSwitcher() {
+        handler = new Handler();
+        runnable = new Runnable() {
+            @Override
+            public void run() {
+                currentIndex = (currentIndex + 1) % imageResources.length;
+                updateSmallScreenContent();
+                handler.postDelayed(this, 2000);
+            }
+        };
+
+        updateSmallScreenContent();
+        handler.postDelayed(runnable, 2000);
+    }
+
+    private void updateSmallScreenContent() {
+        if (smallScreenBinding != null) {
+            smallScreenBinding.guideImageView.setImageResource(imageResources[currentIndex]);
+            smallScreenBinding.txtWaitInsertTapCard.setText(Html.fromHtml(textResources[currentIndex], Html.FROM_HTML_MODE_COMPACT));
+        }
+    }
+
+    /**
+     * Dynamically set Lottie animations according to the device model
+     */
+    private void setupCommonAnimation() {
+        String deviceModel = DeviceUtils.getPhoneModel();
+        TRACE.d("model:" + deviceModel);
+        if (defaultBinding != null) {
+            if ("D20".equals(deviceModel)) {
+                defaultBinding.animationView.setAnimation("D20_checkCardImg.json");
+                defaultBinding.animationView.setImageAssetsFolder("D20_images/");
+            } else if ("D80".equals(deviceModel)) {
+                defaultBinding.animationView.setAnimation("D80_checkCard.json");
+                defaultBinding.animationView.setImageAssetsFolder("D80_images/");
+            } else if ("D60".equals(deviceModel)) {
+                defaultBinding.animationView.setAnimation("D60_checkCard.json");
+                defaultBinding.animationView.setImageAssetsFolder("D60_images/");
+            } else {//D30
+                defaultBinding.animationView.setAnimation("D30_checkCard.json");
+                defaultBinding.animationView.setImageAssetsFolder("D30_images/");
+            }
+            defaultBinding.animationView.loop(true);
+            defaultBinding.animationView.playAnimation();
+        }
+    }
+
+    private void initConnectionCallback() {
+        connectionCallback = new ConnectionServiceCallback() {
+            @Override
+            public void onRequestNoQposDetected() {
+                ToastUtils.showLong("Device connected fail");
+            }
+
+            @Override
+            public void onRequestQposConnected() {
+                ToastUtils.showLong("Device connected");
+
+            }
+
+            @Override
+            public void onRequestQposDisconnected() {
+                ToastUtils.showLong("Device disconnected");
+                finish();
+            }
+            @Override
+            public void onReturnCustomConfigResult(boolean isSuccess, String result) {
+                TRACE.d("onReturnCustomConfigResult PayMentActivity: " + isSuccess + "--" + result);
+            }
+        };
+    }
+
+    private android.widget.EditText getPinpadEditText() {
+        if (DeviceUtils.getScreenSize(this) <= 3.0) {
+            return smallScreenBinding != null ? smallScreenBinding.pinpadEditText : null;
+        } else if (DeviceUtils.isFrontNFCDevices()) {
+            return frontNfcBinding != null ? frontNfcBinding.pinpadEditText : null;
+        } else {
+            return defaultBinding != null ? defaultBinding.pinpadEditText : null;
+        }
+    }
+
+    /**
+     * Start payment transaction in background thread
+     * Handles device connection and transaction initialization
+     */
+    private void startTransaction() {
+        TRACE.d("startTransaction:"+deviceAddress);
+        new Thread(() -> {
+            if (!POSManager.getInstance().isDeviceConnected()) {
+                POSManager.getInstance().connect(deviceAddress, connectionCallback);
+            } else {
+                // if device has connected, just register connection callback
+                POSManager.getInstance().registerConnectionCallback(connectionCallback);
+            }
+            TRACE.i("start Transaction now===");
+            POSManager.getInstance().getDeviceId();
+            POSManager.getInstance().startTransaction(amount, paymentServiceCallback);
+        }).start();
+    }
+
+    /**
+     * Inner class to handle payment callbacks
+     * Implements all payment related events and UI updates
+     */
+    private class PaymentCallback implements PaymentServiceCallback {
+        @Override
+        public void onReturnNFCApduResult(boolean result, String apdu, int apduLen) {
+            TRACE.d("onReturnNFCApduResult: " + result + "--apdu:" + apdu);
+        }
+
+
+        @Override
+        public void onReturnPowerOnNFCResult(boolean result, QPOSService.CardsType cardType, String atr, int atrLen) {
+            TRACE.d("onReturnPowerOnNFCResult: " + result + "--atr:" + atr);
+        }
+
+        @Override
+        public void onReturnPowerOffNFCResult(boolean result) {
+            TRACE.d("onReturnPowerOffNFCResult: " + result);
+        }
+
+        @Override
+        public void onRequestTime() {
+            terminalTime = new SimpleDateFormat("yyyyMMddHHmmss").format(Calendar.getInstance().getTime());
+            TRACE.d("onRequestTime: " + terminalTime);
+            POSManager.getInstance().sendTime(terminalTime);
+        }
+
+        @Override
+        public void onRequestSelectEmvApp(ArrayList<String> appList) {
+            TRACE.d("onRequestSelectEmvApp():" + appList.toString());
+            Dialog dialog = new Dialog(PaymentActivity.this);
+            dialog.setContentView(R.layout.emv_app_dialog);
+            dialog.setTitle(R.string.please_select_app);
+            String[] appNameList = new String[appList.size()];
+            for (int i = 0; i < appNameList.length; ++i) {
+                appNameList[i] = appList.get(i);
+            }
+            ListView appListView = dialog.findViewById(R.id.appList);
+            appListView.setAdapter(new ArrayAdapter<>(PaymentActivity.this, android.R.layout.simple_list_item_1, appNameList));
+            appListView.setOnItemClickListener((parent, view, position, id) -> {
+                POSManager.getInstance().selectEmvApp(position);
+                TRACE.d("select emv app position = " + position);
+                dialog.dismiss();
+            });
+            dialog.findViewById(R.id.cancelButton).setOnClickListener(v -> {
+                POSManager.getInstance().cancelSelectEmvApp();
+                dialog.dismiss();
+            });
+            dialog.show();
+        }
+
+        /**
+         * Handle PIN input request
+         * Sets up PIN pad and keyboard for user input
+         *
+         * @param dataList    List of PIN data
+         * @param offlineTime Offline PIN try count
+         */
+        @Override
+        public void onQposRequestPinResult(List<String> dataList, int offlineTime) {
+            TRACE.d("onQposRequestPinResult = " + dataList + "\nofflineTime: " + offlineTime);
+            if (POSManager.getInstance().isDeviceConnected()) {
+                viewModel.stopLoading();
+                viewModel.clearErrorState();
+                viewModel.showPinpad.set(true);
+                if (keyboardUtil != null) {
+                    keyboardUtil.hide();
+                }
+            }
+            getPinpadEditText().setText("");
+            MyKeyboardView.setKeyBoardListener(value -> {
+                if (POSManager.getInstance().isDeviceConnected()) {
+                    POSManager.getInstance().pinMapSync(value, 20);
+                }
+            });
+            if (POSManager.getInstance().isDeviceConnected()) {
+                keyboardUtil = new KeyboardUtil(PaymentActivity.this, getRootLayout(), dataList);
+                keyboardUtil.initKeyboard(MyKeyboardView.KEYBOARDTYPE_Only_Num_Pwd, getPinpadEditText());//Random keyboard
+            }
+        }
+
+        @Override
+        public void onRequestSetPin() {
+            TRACE.i("onRequestSetPin()");
+            isPinBack = true;
+            // Clear previous error state when entering PIN input
+            viewModel.clearErrorState();
+            //CR100 devices
+            viewModel.titleText.set(getString(R.string.input_pin));
+            pinPadDialog = new PinPadDialog(PaymentActivity.this);
+            pinPadDialog.getPayViewPass().setRandomNumber(true).setPayClickListener(POSManager.getInstance().getQPOSService(), new PinPadView.OnPayClickListener() {
+
+                @Override
+                public void onCencel() {
+                    POSManager.getInstance().cancelPin();
+                    pinPadDialog.dismiss();
+                }
+
+                @Override
+                public void onPaypass() {
+                    POSManager.getInstance().bypassPin();
+                    pinPadDialog.dismiss();
+                }
+
+                @Override
+                public void onConfirm(String password) {
+                    String pinBlock = QPOSUtil.buildISO4PinBlock(POSManager.getInstance().getIsoFormat4PinBlockParams(), password);// build the ISO format4 pin block
+                    if (pinBlock != null && !pinBlock.isEmpty()) {
+                        POSManager.getInstance().sendCvmPin(pinBlock, true);
+                    } else {
+                        POSManager.getInstance().cancelTransaction();
+                    }
+                    pinPadDialog.dismiss();
+                }
+            });
+        }
+
+        @Override
+        public void onRequestDisplay(QPOSService.Display displayMsg) {
+            TRACE.d("onRequestDisplay(Display displayMsg):" + displayMsg.toString());
+            String msg = "";
+            if (displayMsg == QPOSService.Display.MSR_DATA_READY) {
+                android.app.AlertDialog.Builder builder = new android.app.AlertDialog.Builder(PaymentActivity.this);
+                builder.setTitle("Audio");
+                builder.setMessage("Success,Contine ready");
+                builder.setPositiveButton("Confirm", null);
+                builder.show();
+            } else if (displayMsg == QPOSService.Display.INPUT_ONLINE_PIN || displayMsg == QPOSService.Display.INPUT_OFFLINE_PIN) {
+                TRACE.d("onRequestDisplay(Display displayMsg):pin input" + displayMsg.toString());
+                viewModel.stopLoading();
+                viewModel.clearErrorState();
+                pauseAnimation();
+            } else {
+                msg = HandleTxnsResultUtils.getDisplayMessage(displayMsg, PaymentActivity.this);
+                if (handler != null && runnable != null) {
+                    handler.removeCallbacks(runnable);
+                }
+                pauseAnimation();
+                viewModel.startLoading(msg);
+            }
+        }
+
+        @Override
+        public void onDoTradeResult(QPOSService.DoTradeResult result, Hashtable<String, String> decodeData) {
+            TRACE.i("onDoTradeResult = " + result);
+            PaymentResult paymentResult = new PaymentResult();
+            if (result == QPOSService.DoTradeResult.ICC) {
+                viewModel.cardInsertedState();
+                POSManager.getInstance().doEmvAPP();
+            } else if (result == QPOSService.DoTradeResult.NFC_ONLINE || result == QPOSService.DoTradeResult.NFC_OFFLINE) {
+                Hashtable<String, String> batchData = POSManager.getInstance().getNFCBatchData();
+                String tlv = batchData.get("tlv");
+                TRACE.i("NFC Batch data: " + tlv);
+
+                paymentResult.setAmount(amount);
+                viewModel.saveTransactionTime(terminalTime);
+                HandleTxnsResultUtils.handleDoTradeResult(paymentResult, decodeData, viewModel);
+                pauseAnimation();
+                maskedPAN = paymentResult.getMaskedPAN();
+            } else if (result == QPOSService.DoTradeResult.MCR) {
+                paymentResult.setAmount(amount);
+                viewModel.saveTransactionTime(terminalTime);
+                HandleTxnsResultUtils.handleDoTradeResult(paymentResult, decodeData, viewModel);
+                pauseAnimation();
+                maskedPAN = paymentResult.getMaskedPAN();
+            } else if (result == QPOSService.DoTradeResult.PLS_SEE_PHONE) {
+                viewModel.showPinpad.set(false);
+                if (keyboardUtil != null) {
+                    keyboardUtil.hide();
+                }
+                viewModel.titleText.set(getString(R.string.pls_see_phone));
+            } else {//NFC DECLINED
+                viewModel.showPinpad.set(false);
+                if (keyboardUtil != null) {
+                    keyboardUtil.hide();
+                }
+                paymentStatus("", "", "", "NFC Declined");
+                viewModel.setTransactionFailed("NFC Declined");
+            }
+        }
+
+        @Override
+        public void onTransactionResult(PaymentResult result) {
+            viewModel.startLoading("processing");
+            if (result.getStatus() != null && result.getStatus().equals(QPOSService.TransactionResult.APPROVED.name())) {
+                pauseAnimation();
+                result.setAmount(amount);
+                if (result.getTlv() != null) {
+                    String content = getString(R.string.batch_data);
+                    content += result.getTlv();
+                    PaymentModel paymentModel = viewModel.setTransactionSuccess(content);
+                    List<TLV> list = TLVParser.parse(result.getTlv());
+                    TLV tlvMaskedPan = TLVParser.searchTLV(list, "C4");
+                    paymentStatus(amount, tlvMaskedPan == null ? paymentModel.getCardNo() : tlvMaskedPan.value, terminalTime, "");
+                }
+            } else {
+                viewModel.showPinpad.set(false);
+                if (keyboardUtil != null) {
+                    keyboardUtil.hide();
+                }
+                if (result.getStatus() != null && !result.getStatus().isEmpty()) {
+                    paymentStatus("", "", "", result.getStatus());
+                    viewModel.setTransactionFailed(result.getStatus());
+                }
+            }
+        }
+
+        /**
+         * Handle online process request
+         * Sends transaction data to server for online authorization
+         *
+         * @param tlv TLV format transaction data
+         */
+        @Override
+        public void onRequestOnlineProcess(final String tlv) {
+            TRACE.d("onRequestOnlineProcess" + tlv);
+            viewModel.showPinpad.set(false);
+            viewModel.startLoading(getString(R.string.online_process_requested));
+            Hashtable<String, String> decodeData = POSManager.getInstance().anlysEmvIccData(tlv);
+            PaymentModel paymentModel = new PaymentModel();
+            paymentModel.setAmount(amount);
+            String cardNo = "";
+            String cardOrg = "";
+            if ("32".equals(decodeData.get("formatID"))) {
+                cardNo = decodeData.get("maskedPAN");
+            } else {
+                List<TLV> tlvList = TLVParser.parse(tlv);
+                TLV cardNoTlv = TLVParser.searchTLV(tlvList, "C4");
+                cardNo = cardNoTlv == null ? "" : cardNoTlv.value;
+                cardNo = cardNo.substring(0, cardNo.length() - 1);
+            }
+            cardOrg = AdvancedBinDetector.detectCardType(cardNo).getDisplayName();
+            paymentModel.setCardNo(cardNo);
+            paymentModel.setCardOrg(cardOrg);
+            viewModel.saveTransactionTime(terminalTime);
+            viewModel.requestOnlineAuth(true, paymentModel);
+        }
+
+        @Override
+        public void onReturnGetPinInputResult(int num, QPOSService.PinError error, int minLen, int maxLen) {
+            TRACE.i("onReturnGetPinInputResult  ===" + num);
+            StringBuilder s = new StringBuilder();
+            android.widget.EditText pinpadEditText = getPinpadEditText();
+
+            if (pinpadEditText == null) return;
+            if (num == -1) {
+                isPinBack = false;
+                pinpadEditText.setText("");
+                viewModel.onPinInputCompleted();
+                if (keyboardUtil != null) {
+                    keyboardUtil.hide();
+                }
+            } else {
+                for (int i = 0; i < num; i++) {
+                    s.append("*");
+                }
+                pinpadEditText.setText(s.toString());
+            }
+        }
+    }
+
+    @Override
+    public void onBackPressed() {
+        if (!isPinBack) {
+            new Thread(() -> {
+                POSManager.getInstance().cancelTransaction();
+                runOnUiThread(() -> finish());
+            }).start();
+        }
+    }
+
+    @Override
+    protected void onDestroy() {
+        super.onDestroy();
+        PrinterHelper.getInstance().close();
+        POSManager.getInstance().unregisterCallbacks();
+    }
+
+    private void paymentStatus(String amount, String maskedPAN, String terminalTime, String errorMsg) {
+        if (isStarting.compareAndSet(false, true)) {
+            try {
+                Intent intent = new Intent(PaymentActivity.this, PaymentStatusActivity.class);
+                if (amount != null && !amount.isEmpty()) {
+                    intent.putExtra("amount", amount);
+                    intent.putExtra("maskedPAN", maskedPAN);
+                    intent.putExtra("terminalTime", terminalTime);
+                } else if (errorMsg != null && !errorMsg.isEmpty()) {
+                    intent.putExtra("errorMsg", errorMsg);
+                }
+                getWindow().setBackgroundDrawableResource(android.R.color.transparent);
+                startActivity(intent);
+                overridePendingTransition(android.R.anim.fade_in, android.R.anim.fade_out);
+                new Handler().postDelayed(() -> {
+                    if (!isFinishing()) {
+                        finish();
+                        overridePendingTransition(0, 0);
+                    }
+                }, 400);
+            } finally {
+                new Handler().postDelayed(() -> isStarting.set(false), 500);
+            }
+        }
+    }
+
+    private com.airbnb.lottie.LottieAnimationView getAnimationView() {
+        if (DeviceUtils.isFrontNFCDevices()) {
+            return frontNfcBinding != null ? frontNfcBinding.animationView : null;
+        } else {
+            return defaultBinding != null ? defaultBinding.animationView : null;
+        }
+    }
+
+    private View getRootLayout() {
+        if (DeviceUtils.isFrontNFCDevices()) {
+            return frontNfcBinding != null ? frontNfcBinding.getRoot() : null;
+        } else if (DeviceUtils.getScreenSize(this) <= 3.0) {
+            return smallScreenBinding != null ? smallScreenBinding.getRoot() : null;
+        } else {
+            return defaultBinding != null ? defaultBinding.getRoot() : null;
+        }
+    }
+
+    // pause animation
+    private void pauseAnimation() {
+        com.airbnb.lottie.LottieAnimationView animationView = getAnimationView();
+        if (animationView != null) {
+            animationView.pauseAnimation();
+        }
+    }
+
+}

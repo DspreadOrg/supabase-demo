@@ -1,0 +1,69 @@
+name: Android CI and Release
+
+on:
+  push:
+    branches: [main]
+    tags: ['v*']
+  pull_request:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: android-${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: ${{ !startsWith(github.ref, 'refs/tags/') }}
+
+jobs:
+  build:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 35
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '11'
+      - uses: gradle/actions/setup-gradle@v4
+      - name: Install Android SDK packages
+        run: sdkmanager 'platforms;android-34' 'build-tools;34.0.0'
+      - name: Run unit tests and assemble release
+        run: ./gradlew --no-daemon :pos_android_app:testReleaseUnitTest :pos_android_app:assembleRelease
+      - name: Sign and verify installable demo APK
+        env:
+          ANDROID_SIGNING_KEYSTORE: ${{ startsWith(github.ref, 'refs/tags/v') && secrets.ANDROID_SIGNING_KEYSTORE || '' }}
+          ANDROID_SIGNING_STORE_PASSWORD: ${{ startsWith(github.ref, 'refs/tags/v') && secrets.ANDROID_SIGNING_STORE_PASSWORD || '' }}
+          ANDROID_SIGNING_KEY_ALIAS: ${{ startsWith(github.ref, 'refs/tags/v') && secrets.ANDROID_SIGNING_KEY_ALIAS || '' }}
+          ANDROID_SIGNING_KEY_PASSWORD: ${{ startsWith(github.ref, 'refs/tags/v') && secrets.ANDROID_SIGNING_KEY_PASSWORD || '' }}
+        run: bash scripts/package-demo-apk.sh
+      - uses: actions/upload-artifact@v4
+        with:
+          name: android-demo
+          path: |
+            release/supabase-demo.apk
+            release/supabase-demo.apk.sha256
+          if-no-files-found: error
+
+  release:
+    if: startsWith(github.ref, 'refs/tags/v')
+    needs: build
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          name: android-demo
+          path: release
+      - name: Publish verified APK as a prerelease
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+          TAG: ${{ github.ref_name }}
+        run: |
+          (cd release && sha256sum --check supabase-demo.apk.sha256)
+          gh release create "$TAG" --verify-tag --prerelease --generate-notes \
+            release/supabase-demo.apk release/supabase-demo.apk.sha256

@@ -1,0 +1,162 @@
+<?xml version="1.0" encoding="utf-8"?>
+<layout xmlns:android="http://schemas.android.com/apk/res/android"
+    xmlns:app="http://schemas.android.com/apk/res-auto"
+    xmlns:binding="http://schemas.android.com/apk/res-auto"
+    xmlns:tools="http://schemas.android.com/tools">
+
+    <data>
+
+        <import type="android.view.View" />
+
+        <variable
+            name="viewModel"
+            type="com.dspread.pos.ui.ota.OTAVIewModel" />
+    </data>
+
+    <FrameLayout
+        android:layout_width="match_parent"
+        android:layout_height="match_parent">
+
+        <LinearLayout
+            android:layout_width="match_parent"
+            android:layout_height="match_parent"
+            android:background="@color/white"
+            android:orientation="vertical"
+            android:padding="16dp">
+
+            <!-- Combined Upgrade Button -->
+            <Button
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:layout_marginBottom="16dp"
+                android:background="@drawable/bg_ota_button_selector"
+                android:padding="16dp"
+                android:text="Upgrade Firmware"
+                android:textColor="@color/white"
+                android:textSize="18sp"
+                binding:onClickCommand="@{viewModel.upgradeCommand}" />
+            <!-- OTA Update Progress Bar -->
+            <ProgressBar
+                android:id="@+id/otaProgressBar"
+                style="?android:attr/progressBarStyleHorizontal"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:layout_marginBottom="16dp"
+                android:max="100"
+                android:progress="@{viewModel.otaProgress}"
+                android:visibility="@{viewModel.isProgressVisible ? View.VISIBLE : View.GONE}"
+                tools:visibility="gone" />
+
+            <!-- OTA Status -->
+            <TextView
+                android:id="@+id/updateFWResult"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:layout_marginBottom="24dp"
+                android:background="@color/main_theme_backend"
+                android:gravity="center"
+                android:minHeight="100dp"
+                android:padding="16dp"
+                android:text="@{viewModel.otaStatus}"
+                android:textSize="16sp"
+                tools:text="Ready to check for updates" />
+
+
+            <!-- Combined Upgrade Button -->
+            <Button
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:layout_marginBottom="16dp"
+                android:background="@color/royalblue"
+                android:padding="16dp"
+                android:text="GET Firmware Version"
+                android:textColor="@color/white"
+                android:textSize="18sp"
+                android:visibility="gone"
+                binding:onClickCommand="@{viewModel.getSPCommand}" />
+            <!-- OTA Status -->
+            <TextView
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:layout_marginBottom="24dp"
+                android:background="@color/main_theme_backend"
+                android:gravity="center"
+                android:minHeight="100dp"
+                android:padding="16dp"
+                android:text="@{viewModel.spVersionStatus}"
+                android:textSize="24sp"
+                android:textStyle="bold"
+                android:visibility="gone"
+                tools:text="get Firmware Version" />
+
+            <Button
+                android:visibility="gone"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:layout_marginBottom="16dp"
+                android:background="@drawable/bg_ota_button_selector"
+                android:padding="16dp"
+                android:text="Upgrade  emv"
+                android:textColor="@color/white"
+                android:textSize="18sp"
+                binding:onClickCommand="@{viewModel.upgradeEMV}" />
+
+            <!-- EMV Update Progress Bar -->
+            <ProgressBar
+                android:id="@+id/emvProgressBar"
+                style="?android:attr/progressBarStyleHorizontal"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:layout_marginBottom="16dp"
+                android:indeterminate="true"
+                android:visibility="@{viewModel.isEmvProgressVisible ? View.VISIBLE : View.GONE}"
+                tools:visibility="gone" />
+
+            <!-- EMV Update Status -->
+            <TextView
+                android:id="@+id/emvUpdateResult"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:layout_marginBottom="24dp"
+                android:background="@color/main_theme_backend"
+                android:gravity="center"
+                android:minHeight="100dp"
+                android:padding="16dp"
+                android:text="@{viewModel.emvUpdateStatus}"
+                android:textSize="16sp"
+                tools:text="EMV Update Status" />
+
+            <!-- OTA Status -->
+        </LinearLayout>
+
+        <!-- Firmware upgrade loading overlay -->
+        <FrameLayout
+            android:layout_width="match_parent"
+            android:layout_height="match_parent"
+            android:background="#66000000"
+            android:visibility="@{viewModel.isLoadingVisible ? View.VISIBLE : View.GONE}"
+            tools:visibility="gone">
+
+            <LinearLayout
+                android:layout_width="wrap_content"
+                android:layout_height="wrap_content"
+                android:layout_gravity="center"
+                android:gravity="center"
+                android:orientation="vertical">
+
+                <ProgressBar
+                    style="?android:attr/progressBarStyleLarge"
+                    android:layout_width="wrap_content"
+                    android:layout_height="wrap_content" />
+
+                <TextView
+                    android:layout_width="wrap_content"
+                    android:layout_height="wrap_content"
+                    android:layout_marginTop="12dp"
+                    android:text="Upgrading..."
+                    android:textColor="#FFFFFF"
+                    android:textSize="16sp" />
+            </LinearLayout>
+        </FrameLayout>
+    </FrameLayout>
+</layout>
