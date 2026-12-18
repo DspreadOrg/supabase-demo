@@ -33,7 +33,7 @@ export ANDROID_SIGNING_STORE_PASSWORD ANDROID_SIGNING_KEY_PASSWORD
 "$zipalign" -f -p 4 pos_android_app/build/outputs/apk/release/pos_android_app-release-unsigned.apk "$work/aligned.apk"
 "$apksigner" sign --ks "$key" --ks-key-alias "$ANDROID_SIGNING_KEY_ALIAS" \
   --ks-pass env:ANDROID_SIGNING_STORE_PASSWORD --key-pass env:ANDROID_SIGNING_KEY_PASSWORD \
-  --out "$work/supabase-demo.apk" "$work/aligned.apk"
+  --v4-signing-enabled false --out "$work/supabase-demo.apk" "$work/aligned.apk"
 "$apksigner" verify --verbose --print-certs "$work/supabase-demo.apk"
 python - "$work/supabase-demo.apk" <<'PY'
 import re

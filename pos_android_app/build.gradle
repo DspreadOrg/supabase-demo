@@ -2,6 +2,15 @@ plugins {
     id 'com.android.application'
 }
 
+def publicAssets = tasks.register('syncPublicAssets', Sync) {
+    from 'src/main/assets'
+    into layout.buildDirectory.dir('generated/publicAssets')
+    exclude '**/*.asc', '**/*.bin', '**/D60_ibox_emv_*.xml', '**/NIGERIA_emv.xml'
+}
+tasks.matching { it.name == 'preBuild' }.configureEach {
+    dependsOn publicAssets
+}
+
 android {
     namespace 'com.dspread.pos_android_app'
     compileSdk 34
@@ -21,13 +30,11 @@ android {
 
     sourceSets {
         main {
+            assets.srcDirs = [layout.buildDirectory.dir('generated/publicAssets').get().asFile]
             jniLibs.srcDirs = ['src/main/jniLibs']
             java.exclude '**/StorageConfig.java', '**/OnlineRequestFromAWS.java',
                     '**/RetrofitClient.java', '**/LogFileConfig.java', '**/BuglyCustomLogException.java'
         }
-    }
-    aaptOptions {
-        ignoreAssetsPattern = '!.svn:!.git:!.ds_store:!*.scc:.*:<dir>_*:!CVS:!thumbs.db:!picasa.ini:!*~:*.asc:*.bin:D60_ibox_emv_*.xml:NIGERIA_emv.xml'
     }
 
     buildTypes {
