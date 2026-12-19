@@ -37,6 +37,30 @@ android {
         }
     }
 
+    // Opt in locally with environment variables. CI signs the unsigned APK separately.
+    def signingStorePassword = System.getenv('ANDROID_SIGNING_STORE_PASSWORD')
+    def signingKeyAlias = System.getenv('ANDROID_SIGNING_KEY_ALIAS')
+    def signingKeyPassword = System.getenv('ANDROID_SIGNING_KEY_PASSWORD')
+    def localSigning = [signingStorePassword, signingKeyAlias, signingKeyPassword]
+    if (localSigning.any { it } && !localSigning.every { it }) {
+        throw new GradleException('Set all three ANDROID_SIGNING_* credentials to enable local APK signing.')
+    }
+    if (localSigning.every { it }) {
+        def localKeystore = file(System.getenv('ANDROID_SIGNING_KEYSTORE_FILE') ?: 'app.keystore')
+        if (!localKeystore.isFile()) {
+            throw new GradleException('Local signing keystore not found. Set ANDROID_SIGNING_KEYSTORE_FILE or use pos_android_app/app.keystore.')
+        }
+        signingConfigs {
+            localRelease {
+                storeFile localKeystore
+                storePassword signingStorePassword
+                keyAlias signingKeyAlias
+                keyPassword signingKeyPassword
+            }
+        }
+        buildTypes.release.signingConfig = signingConfigs.localRelease
+    }
+
     buildTypes {
         release {
             minifyEnabled false

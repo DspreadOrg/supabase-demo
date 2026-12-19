@@ -35,13 +35,17 @@ jobs:
           test -x "$sdk/build-tools/34.0.0/apksigner"
       - name: Run unit tests and assemble release
         run: ./gradlew --no-daemon :pos_android_app:testReleaseUnitTest :pos_android_app:assembleRelease
-      - name: Sign and verify installable demo APK
-        env:
-          ANDROID_SIGNING_KEYSTORE: ${{ startsWith(github.ref, 'refs/tags/v') && secrets.ANDROID_SIGNING_KEYSTORE || '' }}
-          ANDROID_SIGNING_STORE_PASSWORD: ${{ startsWith(github.ref, 'refs/tags/v') && secrets.ANDROID_SIGNING_STORE_PASSWORD || '' }}
-          ANDROID_SIGNING_KEY_ALIAS: ${{ startsWith(github.ref, 'refs/tags/v') && secrets.ANDROID_SIGNING_KEY_ALIAS || '' }}
-          ANDROID_SIGNING_KEY_PASSWORD: ${{ startsWith(github.ref, 'refs/tags/v') && secrets.ANDROID_SIGNING_KEY_PASSWORD || '' }}
+      - name: Sign and verify CI demo APK
+        if: github.ref_type != 'tag'
         run: bash scripts/package-demo-apk.sh
+      - name: Sign and verify release APK with app.keystore
+        if: github.ref_type == 'tag'
+        env:
+          ANDROID_SIGNING_KEYSTORE: ${{ secrets.ANDROID_SIGNING_KEYSTORE }}
+          ANDROID_SIGNING_STORE_PASSWORD: ${{ secrets.ANDROID_SIGNING_STORE_PASSWORD }}
+          ANDROID_SIGNING_KEY_ALIAS: ${{ secrets.ANDROID_SIGNING_KEY_ALIAS }}
+          ANDROID_SIGNING_KEY_PASSWORD: ${{ secrets.ANDROID_SIGNING_KEY_PASSWORD }}
+        run: bash scripts/package-demo-apk.sh --require-release-key
       - uses: actions/upload-artifact@v4
         with:
           name: android-demo

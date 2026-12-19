@@ -9,10 +9,14 @@ case "$(uname -s)" in
   MINGW*|MSYS*) zipalign+=.exe; apksigner+=.bat ;;
 esac
 
+if [[ ${1:-} == --require-release-key ]]; then
+  : "${ANDROID_SIGNING_KEYSTORE:?Configure ANDROID_SIGNING_KEYSTORE in GitHub Actions Secrets; refusing to publish with a temporary key}"
+fi
+
 mkdir -p release
 work=$(mktemp -d release/.apk-signing.XXXXXX)
-trap 'rm -f "$work/key.p12" "$work/aligned.apk" "$work/supabase-demo.apk"; rmdir "$work"' EXIT
-key="$work/key.p12"
+trap 'rm -f "$work/app.keystore" "$work/aligned.apk" "$work/supabase-demo.apk"; rmdir "$work"' EXIT
+key="$work/app.keystore"
 if [[ -n ${ANDROID_SIGNING_KEYSTORE:-} ]]; then
   : "${ANDROID_SIGNING_STORE_PASSWORD:?Missing signing store password}"
   : "${ANDROID_SIGNING_KEY_ALIAS:?Missing signing key alias}"
